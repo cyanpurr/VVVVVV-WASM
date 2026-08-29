@@ -1,6 +1,7 @@
 # VVVVVV-WASM - [Try it](https://vvvvvv.cyanpurr.cc.cd/)
 Yes, it's the full thing!  
 You are still required to [purchase VVVVVV](https://store.steampowered.com/app/70300/VVVVVV/) to play VVVVVV-WASM.
+**PLEASE SUPPORT THE CREATORS OF VVVVVV, I DON'T SUPPORT PIRACY!**
 ## Screenshots
 - Loading Screen
 <img width="600" alt="screenshot" src="https://github.com/user-attachments/assets/13a67432-7d52-4eb8-96ac-7f602726c6a3" />
