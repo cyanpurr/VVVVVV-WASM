@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta property="og:title" content="VVVVVV-WASM">
+    <meta property="og:description" content="Play VVVVVV in your browser! (for real)">
+    <meta property="og:url" content="https://vvvvvv.cyanpurr.cc.cd/">
+    <meta name="theme-color" content="#00FFFF">
+    <title>VVVVVV-WASM</title>
+    <style>
+        html,body{margin:0;height:100%;background:#000;overflow:hidden}
+        #gameCanvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;background:#000;display:block}
+        #loading{position:absolute;inset:0;display:grid;place-items:center;background:#000;z-index:10;cursor:pointer;user-select:none;color:#fff;font:16px monospace}
+        #loading.hidden{display:none}
+        .box{text-align:center;padding:24px;min-width:70vw;}
+        .box a{color:cyan;}
+    </style>
+    <script src="jszip.min.js"></script>
+</head>
+<body>
+    <div id="loading">
+        <div class="box">
+            <h1><a style="text-decoration:none;font:64px monospace;" href="https://github.com/cyanpurr/VVVVVV-WASM">VVVVVV-WASM</a></h1>
+            <hr>
+            <h2>Click anywhere to upload data.zip.</h2>
+            <p>I don't support piracy and data.zip has all of the assets for VVVVVV and you won't get it from here, stupid.</p>
+            <p>Please support Terry Cavanagh by <a href="https://store.steampowered.com/app/70300/VVVVVV/">purchasing VVVVVV on Steam</a> then you'll find data.zip in the games folder. Buy it.</p>
+            <hr style="opacity:0.25;">
+            <p>One last thing, don't forget to <a href="https://github.com/cyanpurr/VVVVVV-WASM">Star this on GitHub</a> if you find this interesting and have fun playing VVVVVV!</p>
+            <p>If you find anything that breaks the game or anything that makes you upset, make my life easier by <a href="https://github.com/cyanpurr/VVVVVV-WASM/issues">submitting an issue.</a></p>
+        </div>
+    </div>
+    <script>
+        const loadEl = document.getElementById('loading');
+        const setStatus = t => { loadEl.querySelector('p').textContent = t; };
+        window.cheerpFiles = new Map();
+        window.__vvvvvvPersistMap = new Map();
+        let db = null, started = false;
+        const getDB = () => db ? Promise.resolve(db) : new Promise(res => {
+            const req = indexedDB.open('vvvvvv-saves', 1);
+            req.onupgradeneeded = e => e.target.result.createObjectStore('saves');
+            req.onsuccess = () => res(db = req.result);
+            req.onerror = req.onblocked = () => res(null);
+        });
+        getDB().then(async d => {
+            if (!d) return;
+            const tx = d.transaction('saves', 'readonly').objectStore('saves').openCursor();
+            tx.onsuccess = e => {
+                const cur = e.target.result;
+                if (cur) {
+                    if (String(cur.key).startsWith('vvvvvv:')) {
+                        window.__vvvvvvPersistMap.set(cur.key.slice(7), cur.value instanceof Uint8Array ? cur.value : new Uint8Array(cur.value));
+                    }
+                    cur.continue();
+                }
+            };
+        });
+        window.__vvvvvvPersistFlush = (k, u8) => {
+            getDB().then(d => d && d.transaction('saves', 'readwrite').objectStore('saves').put(u8 ? u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) : new ArrayBuffer(0), 'vvvvvv:' + k));
+        };
+        window.__vvvvvvPersistDelete = k => {
+            getDB().then(d => d && d.transaction('saves', 'readwrite').objectStore('saves').delete('vvvvvv:' + k));
+        };
+        async function handleZip(buf, name) {
+            setStatus('Reading ' + name + '...');
+            try {
+                const zip = await JSZip.loadAsync(buf);
+                window.cheerpFiles.clear();
+                for (const [path, entry] of Object.entries(zip.files)) {
+                    if (!entry.dir) window.cheerpFiles.set(path, await entry.async('uint8array'));
+                }
+                if (started) return;
+                started = true;
+                setStatus('Starting VVVVVV...');
+                const s = document.createElement('script');
+                s.src = 'VVVVVV.js';
+                s.onload = () => { loadEl.classList.add('hidden'); try { cheerp_audio_resume?.(); } catch(e) {} };
+                s.onerror = () => setStatus('Failed to load VVVVVV.js');
+                document.body.appendChild(s);
+            } catch(e) {
+                setStatus('Invalid data.zip.');
+            }
+        }
+        function promptZip() {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = '.zip';
+            input.onchange = () => input.files[0] && input.files[0].arrayBuffer().then(b => handleZip(b, input.files[0].name));
+            input.click();
+        }
+        loadEl.onclick = promptZip;
+        window.ondragover = e => e.preventDefault();
+        window.ondrop = e => { e.preventDefault(); e.dataTransfer.files[0]?.arrayBuffer().then(b => handleZip(b, e.dataTransfer.files[0].name)); };
+    </script>
+</body>
+</html>
