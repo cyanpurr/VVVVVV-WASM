@@ -2,6 +2,38 @@
 Yes, it's the full thing!  
 You are still required to [purchase VVVVVV](https://store.steampowered.com/app/70300/VVVVVV/) to play VVVVVV-WASM.  
 **PLEASE SUPPORT THE CREATORS OF VVVVVV, I DON'T SUPPORT PIRACY!**
+## v2.0 Update
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/c6e8aac0-b273-46d9-a76e-de982c14307d" />
+- "Extra" menu so you can import/export your saves and levels.
+- `data.zip` is actually stored in the browser so you don't have to go through the annoying process of reuploading it.
+- Collecting trinkets will no longer kill the music playing. (my bad)
+- Some fixes for how specific objects work, bugs should be fixed.
+- Custom levels:
+```
+The format of the "levels" folder in a save data zip would be:
+.
+└───levels
+    │   level1.vvvvvv
+    │   level2.vvvvvv
+    │
+    ├───level1
+    │   │   vvvvvvmusic.vvv
+    │   │
+    │   ├───graphics
+    │   │       lmao.png
+    │   │
+    │   └───sounds
+    │           spongebob_dying_noises.wav
+    │
+    └───level2
+        │   vvvvvvmusic.vvv
+        │
+        ├───graphics
+        │       horrors_beyond_my_comprehension.png
+        │
+        └───sounds
+                crying.wav
+```
 ## Screenshots
 - Loading Screen
 <img width="600" alt="screenshot" src="https://github.com/user-attachments/assets/13a67432-7d52-4eb8-96ac-7f602726c6a3" />
