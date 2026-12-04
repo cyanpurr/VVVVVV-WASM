@@ -3,7 +3,8 @@ Yes, it's the full thing!
 You are still required to [purchase VVVVVV](https://store.steampowered.com/app/70300/VVVVVV/) to play VVVVVV-WASM.  
 **PLEASE SUPPORT THE CREATORS OF VVVVVV, I DON'T SUPPORT PIRACY!**
 ## v2.0 Update
-<img width="600" alt="image" src="https://github.com/user-attachments/assets/c6e8aac0-b273-46d9-a76e-de982c14307d" />
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/c6e8aac0-b273-46d9-a76e-de982c14307d" /></img>
+<!-- ^^^ wtf??? -->
 - "Extra" menu so you can import/export your saves and levels.
 - `data.zip` is actually stored in the browser so you don't have to go through the annoying process of reuploading it.
 - Collecting trinkets will no longer kill the music playing. (my bad)
