@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -36,62 +37,255 @@
         const setStatus = t => { loadEl.querySelector('p').textContent = t; };
         window.cheerpFiles = new Map();
         window.__vvvvvvPersistMap = new Map();
-        let db = null, started = false;
+        let db = null, started = false, bootError = false;
+        window.addEventListener('error', () => { bootError = true; });
+
         const getDB = () => db ? Promise.resolve(db) : new Promise(res => {
             const req = indexedDB.open('vvvvvv-saves', 1);
             req.onupgradeneeded = e => e.target.result.createObjectStore('saves');
             req.onsuccess = () => res(db = req.result);
             req.onerror = req.onblocked = () => res(null);
         });
-        getDB().then(async d => {
-            if (!d) return;
-            const tx = d.transaction('saves', 'readonly').objectStore('saves').openCursor();
-            tx.onsuccess = e => {
+
+        const writeDB = (key, val) => getDB().then(d => new Promise(res => {
+            if (!d) return res();
+            const tx = d.transaction('saves', 'readwrite');
+            tx.objectStore('saves').put(val, key);
+            tx.oncomplete = tx.onerror = tx.onabort = () => res();
+        }));
+
+        const deleteDB = key => getDB().then(d => new Promise(res => {
+            if (!d) return res();
+            const tx = d.transaction('saves', 'readwrite');
+            tx.objectStore('saves').delete(key);
+            tx.oncomplete = tx.onerror = tx.onabort = () => res();
+        }));
+
+        const persistReady = getDB().then(d => new Promise(res => {
+            if (!d) return res();
+            const req = d.transaction('saves', 'readonly').objectStore('saves').openCursor();
+            req.onsuccess = e => {
                 const cur = e.target.result;
-                if (cur) {
-                    if (String(cur.key).startsWith('vvvvvv:')) {
-                        window.__vvvvvvPersistMap.set(cur.key.slice(7), cur.value instanceof Uint8Array ? cur.value : new Uint8Array(cur.value));
-                    }
-                    cur.continue();
+                if (!cur) return res();
+                if (String(cur.key).startsWith('vvvvvv:')) {
+                    window.__vvvvvvPersistMap.set(cur.key.slice(7), cur.value instanceof Uint8Array ? cur.value : new Uint8Array(cur.value));
                 }
+                cur.continue();
             };
-        });
-        window.__vvvvvvPersistFlush = (k, u8) => {
-            getDB().then(d => d && d.transaction('saves', 'readwrite').objectStore('saves').put(u8 ? u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) : new ArrayBuffer(0), 'vvvvvv:' + k));
-        };
-        window.__vvvvvvPersistDelete = k => {
-            getDB().then(d => d && d.transaction('saves', 'readwrite').objectStore('saves').delete('vvvvvv:' + k));
-        };
-        async function handleZip(buf, name) {
-            setStatus('Reading ' + name + '...');
+            req.onerror = () => res();
+        }));
+
+        window.__vvvvvvPersistFlush = (k, u8) => writeDB('vvvvvv:' + k, u8 ? u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) : new ArrayBuffer(0));
+        window.__vvvvvvPersistDelete = k => deleteDB('vvvvvv:' + k);
+
+        const CACHE_ASSETS = 'assets', CACHE_ZIP = 'data.zip';
+
+        const readCache = key => getDB().then(d => new Promise(res => {
+            if (!d) return res(null);
+            const req = d.transaction('saves', 'readonly').objectStore('saves').get(key);
+            req.onsuccess = () => res(req.result || null);
+            req.onerror = () => res(null);
+        }));
+
+        const DATA_PNGS = ['VVVVVV.png', 'graphics/font.png', 'graphics/tiles.png', 'graphics/tiles2.png', 'graphics/tiles3.png', 'graphics/entcolours.png', 'graphics/sprites.png', 'graphics/flipsprites.png', 'graphics/teleporter.png', 'graphics/minimap.png', 'graphics/levelcomplete.png', 'graphics/gamecomplete.png', 'graphics/fliplevelcomplete.png', 'graphics/flipgamecomplete.png'];
+        const DATA_SOUNDS = ['jump', 'jump2', 'hurt', 'souleyeminijingle', 'coin', 'save', 'crumble', 'vanish', 'blip', 'preteleport', 'teleport', 'crew1', 'crew2', 'crew3', 'crew4', 'crew5', 'crew6', 'terminal', 'gamesaved', 'crashing', 'blip2', 'countdown', 'go', 'crash', 'combine', 'newrecord', 'trophy', 'rescue'];
+        const DATA_MUSIC = 'vvvvvvmusic.vvv';
+        const DATA_FIRST_TRACK = 'data/music/0levelcomplete.ogg';
+
+        const hasText = (u8, txt, at = 0) => txt.split('').every((c, i) => u8[at + i] === c.charCodeAt(0));
+
+        function checkZip(files) {
+            const errors = [];
+
+            for (const name of DATA_PNGS) {
+                const data = files.get(name);
+                if (!data) errors.push(name + ' is missing');
+                else if (!(data.length > 8 && data[0] === 0x89 && hasText(data, 'PNG', 1))) errors.push(name + ' is not a PNG');
+            }
+
+            for (const id of DATA_SOUNDS) {
+                const name = 'sounds/' + id + '.wav';
+                const data = files.get(name);
+                if (!data) errors.push(name + ' is missing');
+                else if (!(data.length > 12 && hasText(data, 'RIFF') && hasText(data, 'WAVE', 8))) errors.push(name + ' is not a WAV');
+            }
+
+            const music = files.get(DATA_MUSIC);
+            if (!music) errors.push(DATA_MUSIC + ' is missing');
+            else if (!hasText(music, DATA_FIRST_TRACK)) errors.push(DATA_MUSIC + ' is not a music pack');
+
+            return errors;
+        }
+
+        async function readZip(buf) {
             try {
                 const zip = await JSZip.loadAsync(buf);
-                window.cheerpFiles.clear();
+                const files = new Map();
+
                 for (const [path, entry] of Object.entries(zip.files)) {
-                    if (!entry.dir) window.cheerpFiles.set(path, await entry.async('uint8array'));
+                    if (!entry.dir) files.set(path, await entry.async('uint8array'));
                 }
-                if (started) return;
-                started = true;
-                setStatus('Starting VVVVVV...');
-                const s = document.createElement('script');
-                s.src = 'VVVVVV.js';
-                s.onload = () => { loadEl.classList.add('hidden'); try { cheerp_audio_resume?.(); } catch(e) {} };
-                s.onerror = () => setStatus('Failed to load VVVVVV.js');
-                document.body.appendChild(s);
+
+                return files;
             } catch(e) {
-                setStatus('Invalid data.zip.');
+                return null;
             }
         }
+
+        async function startGame(files, name, cacheKey) {
+            if (started) return;
+
+            const errors = files ? checkZip(files) : ['it is not a readable zip archive'];
+
+            if (errors.length) {
+                if (cacheKey) deleteDB(cacheKey);
+                setStatus('Invalid data.zip: ' + errors[0] + '. Please upload the data.zip you have from your game folder.');
+                return;
+            }
+
+            window.cheerpFiles.clear();
+
+            for (const [path, data] of files) window.cheerpFiles.set(path, data);
+
+            started = true;
+            await persistReady;
+            setStatus('Starting VVVVVV...');
+
+            const script = document.createElement('script');
+            script.src = 'VVVVVV.js';
+
+            script.onload = () => {
+                loadEl.classList.add('hidden');
+
+                try { cheerp_audio_resume?.(); } catch(e) {}
+
+                if (cacheKey !== CACHE_ASSETS) setTimeout(() => {
+                    if (bootError) return;
+                    writeDB(CACHE_ASSETS, files).then(() => {
+                        if (cacheKey === CACHE_ZIP) deleteDB(CACHE_ZIP);
+                    });
+                }, 5000);
+            };
+
+            script.onerror = () => setStatus('Failed to load VVVVVV.js');
+            document.body.appendChild(script);
+        }
+
+        async function handleZip(buf, name, cacheKey = null) {
+            if (started) return;
+            setStatus('Reading ' + name + '...');
+            await startGame(await readZip(buf), name, cacheKey);
+        }
+
+        window.vvvvvvExportData = async () => {
+            if (!window.__vvvvvvPersistMap.size) {
+                alert('There is no save or level data to export yet.');
+                return;
+            }
+
+            const zip = new JSZip();
+
+            for (const [name, data] of window.__vvvvvvPersistMap) zip.file(name, data);
+
+            const url = URL.createObjectURL(await zip.generateAsync({ type: 'blob' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'vvvvvv-data.zip';
+            link.click();
+
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+
+        window.vvvvvvImportData = () => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = '.zip,.vvvvvv';
+
+            input.onchange = async () => {
+                const file = input.files[0];
+                if (!file) return;
+
+                const writes = [];
+                const put = (name, data) => {
+                    window.__vvvvvvPersistMap.set(name, data);
+                    writes.push(window.__vvvvvvPersistFlush(name, data));
+                };
+
+                const base = path => path.split('/').pop();
+                const isLevel = name => name.toLowerCase().endsWith('.vvvvvv');
+
+                try {
+                    let count = 0;
+
+                    if (isLevel(file.name)) {
+                        put('levels/' + base(file.name), new Uint8Array(await file.arrayBuffer()));
+                        count++;
+                    } else {
+                        const zip = await JSZip.loadAsync(await file.arrayBuffer());
+                        const entries = Object.values(zip.files).filter(e => !e.dir && !e.name.startsWith('__MACOSX/'));
+
+                        for (const entry of entries) {
+                            if (entry.name.startsWith('saves/') || entry.name.startsWith('levels/')) {
+                                put(entry.name, await entry.async('uint8array'));
+                                count++;
+                            } else if (isLevel(entry.name)) {
+                                put('levels/' + base(entry.name), await entry.async('uint8array'));
+                                count++;
+                            }
+                        }
+
+                        const levels = entries.filter(e => isLevel(e.name) && !e.name.startsWith('saves/') && !e.name.startsWith('levels/'));
+
+                        for (const level of levels) {
+                            const dir = level.name.slice(0, level.name.length - base(level.name).length);
+                            const levelDir = 'levels/' + base(level.name).slice(0, -7) + '/';
+
+                            for (const entry of entries) {
+                                if (entry === level || isLevel(entry.name) || !entry.name.startsWith(dir)) continue;
+                                if (entry.name.startsWith('saves/') || entry.name.startsWith('levels/')) continue;
+
+                                put(levelDir + entry.name.slice(dir.length), await entry.async('uint8array'));
+                                count++;
+                            }
+                        }
+                    }
+
+                    if (!count) {
+                        alert('Nothing was found.');
+                        return;
+                    }
+
+                    await Promise.all(writes);
+                    location.reload();
+                } catch(e) {
+                    alert('yawn');
+                }
+            };
+
+            input.click();
+        };
+
         function promptZip() {
             const input = document.createElement('input');
             input.type = 'file';
             input.accept = '.zip';
-            input.onchange = () => input.files[0] && input.files[0].arrayBuffer().then(b => handleZip(b, input.files[0].name));
+            input.onchange = () => input.files[0] && input.files[0].arrayBuffer().then(buf => handleZip(buf, input.files[0].name));
             input.click();
         }
+
         loadEl.onclick = promptZip;
         window.ondragover = e => e.preventDefault();
-        window.ondrop = e => { e.preventDefault(); e.dataTransfer.files[0]?.arrayBuffer().then(b => handleZip(b, e.dataTransfer.files[0].name)); };
+        window.ondrop = e => {
+            e.preventDefault();
+            e.dataTransfer.files[0]?.arrayBuffer().then(buf => handleZip(buf, e.dataTransfer.files[0].name));
+        };
+
+        readCache(CACHE_ASSETS).then(files => {
+            if (files) return startGame(files, 'data.zip', CACHE_ASSETS);
+            return readCache(CACHE_ZIP).then(buf => {
+                if (buf) return handleZip(buf, 'data.zip', CACHE_ZIP);
+            });
+        });
     </script>
 </body>
 </html>
